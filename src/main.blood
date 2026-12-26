@@ -1,12 +1,12 @@
-namespace ane
+namespace ane_demo
 
 // Small signed integers keep every partial sum exactly representable in fp16.
 fn example() -> (Vec<f16>, Vec<f16>) {
     let w: Vec<f16> = []
     let x: Vec<f16> = []
-    for i in 0..WIDTH {
+    for i in 0..ane.WIDTH {
         x.push(((i*13 % 7).to_f32() - 3.0).to_f16())
-        for j in 0..WIDTH {
+        for j in 0..ane.WIDTH {
             let v = (i*17 + j*31 + i*j*7 + j*j) % 101
             w.push(((v % 3).to_f32() - 1.0).to_f16())
         }
@@ -16,7 +16,7 @@ fn example() -> (Vec<f16>, Vec<f16>) {
 
 fn reference(w: [f16], x: [f16], row: u64) -> f32 {
     let sum: f32 = 0.0
-    for j in 0..WIDTH { sum += w[row*WIDTH+j].to_f32()*x[j].to_f32() }
+    for j in 0..ane.WIDTH { sum += w[row*ane.WIDTH+j].to_f32()*x[j].to_f32() }
     sum
 }
 
@@ -37,7 +37,7 @@ pub fn main() -> u8 {
         let (w,x) = example()
         let y = try {
             let local = std.sys.Fs.resolve(".tools/usr/bin") ?? "/usr/bin"
-            compile(w, local)?.infer(x, count)?
+            ane.compile(w, local)?.infer(x, count)?
         } catch {
             std.sys.IoError { kind, path } => {
                 std.sys.Stdio.eprintln("ane: $path ($kind)")
@@ -52,7 +52,7 @@ pub fn main() -> u8 {
                 return 1
             },
         }
-        for i in 0..WIDTH {
+        for i in 0..ane.WIDTH {
             let want = reference(w,x,i)
             let got = y[i].to_f32()
             if got != want {

@@ -1,1 +1,1 @@
-Package { name: "ane", version: "0.1.0", entry: "ane.main" }
+Package { name: "ane_demo", entry: "ane_demo.main", deps: [Dep { name: "ane", caps: [.Fs, .Process] }] }

@@ -51,7 +51,7 @@ output and CPU tests. Use `blood run .` for the hardware check.
 
 ## Importing the driver
 
-Use the Git package `ane` from `https://github.com/zaneenders/blood-ane.git`.
+Use the Git package `ane` at path `pkg/ane` from `https://github.com/zaneenders/blood-ane.git`.
 The library defaults to `/usr/bin`. Pass an absolute trusted tools directory to
 use a local installation. The importing application supplies Fs and Process.
 
