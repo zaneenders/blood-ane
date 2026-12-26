@@ -1,0 +1,66 @@
+namespace ane
+
+// Small signed integers keep every partial sum exactly representable in fp16.
+fn example() -> (Vec<f16>, Vec<f16>) {
+    let w: Vec<f16> = []
+    let x: Vec<f16> = []
+    for i in 0..WIDTH {
+        x.push(((i*13 % 7).to_f32() - 3.0).to_f16())
+        for j in 0..WIDTH {
+            let v = (i*17 + j*31 + i*j*7 + j*j) % 101
+            w.push(((v % 3).to_f32() - 1.0).to_f16())
+        }
+    }
+    (move w, move x)
+}
+
+fn reference(w: [f16], x: [f16], row: u64) -> f32 {
+    let sum: f32 = 0.0
+    for j in 0..WIDTH { sum += w[row*WIDTH+j].to_f32()*x[j].to_f32() }
+    sum
+}
+
+const HELP: str = "Usage  ane [--vitals]\nRun a 512 x 512 M1 matvec once or 50,000 times with --vitals."
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 1 && args[0] == "--help" {
+            std.sys.Stdio.eprintln(HELP)
+            return 0
+        }
+        if args.len() > 1 || (args.len() == 1 && args[0] != "--vitals") {
+            std.sys.Stdio.eprintln(HELP)
+            return 2
+        }
+        let count: u64 = if args.is_empty() { 1 } else { 50000 }
+        let (w,x) = example()
+        let y = try {
+            let local = std.sys.Fs.resolve(".tools/usr/bin") ?? "/usr/bin"
+            compile(w, local)?.infer(x, count)?
+        } catch {
+            std.sys.IoError { kind, path } => {
+                std.sys.Stdio.eprintln("ane: $path ($kind)")
+                return 1
+            },
+            std.sys.Nonzero { output } => {
+                std.sys.Stdio.eprintln("ANE tool failed: ${output.status} ${output.stderr}")
+                return 1
+            },
+            std.Malformed { at } => {
+                std.sys.Stdio.eprintln("Invalid ANE data at $at")
+                return 1
+            },
+        }
+        for i in 0..WIDTH {
+            let want = reference(w,x,i)
+            let got = y[i].to_f32()
+            if got != want {
+                std.sys.Stdio.eprintln("Mismatch at row $i, ANE $got, CPU $want")
+                return 1
+            }
+        }
+        try { std.sys.Stdio.write_out("M1 ANE fp16 matvec 512 x 512 (runs $count) — all 512 final outputs match the CPU exactly\n")? } catch { std.sys.IoError { .. } => return 1 }
+        0
+    }
+}
