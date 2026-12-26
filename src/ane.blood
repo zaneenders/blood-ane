@@ -92,7 +92,7 @@ pub fn Program.infer(p: Program, x: [f16], count: u64 = 1) -> Vec<f16>
     let tmp = std.r#test.TempDir.new_in("/tmp", "blood-ane")?
     defer tmp.close_quiet()
     let dir = tmp.path()
-    std.sys.Fs.write("$dir/model.anec", p.bytes.clone())?
+    std.sys.Fs.write("$dir/model.anec", p.bytes)?
     std.sys.Fs.write("$dir/x", pack(x))?
     let limit = if count == 1 { "1" } else { "60" }
     run("/usr/bin/flock", [
