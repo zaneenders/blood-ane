@@ -66,3 +66,29 @@ and runtime errors can still occur. Handle them at the call site. The compiled
 program stays in memory. Each inference stages a fresh program and input in
 a scoped temporary directory and launches the Aurora runner. This is a
 userspace driver adapter, with no kernel module or model weights bundled.
+
+## Per-user inference service
+
+Blood OS ships the user units and installer in `systemd/ane`. The
+`blood-ane --serve` entry expects one systemd listening descriptor on fd 3.
+Run `blood-ane --check` to test socket activation and hardware correctness.
+The standalone library is independent of systemd.
+
+The v1 protocol uses a same-user Unix stream at
+`$XDG_RUNTIME_DIR/blood-ane-v1`, mode 0600. Each connection carries one
+512 × 512 row-major FP16 matrix followed by 512 FP16 inputs, all little
+endian. The response contains 512 little-endian FP16 results. A short
+reply or closed connection means failure. See `src/client.blood`.
+Clients send the full matrix on every call so they can reconnect after
+restarts without managing handles. Treat model data as private.
+
+One worker processes requests in arrival order. It retains eight compiled
+models in memory, evicting the least recently used. Cache keys compare
+every weight byte. The worker allows 500 ms to receive a frame once it
+starts reading. Compiler and runner subprocesses have separate timeouts.
+A failed job closes its connection. Systemd restarts a failed daemon.
+
+The service publishes aggregate counters to `$XDG_RUNTIME_DIR/blood-ane/stats`.
+Queue depth counts accepted waiting clients and excludes the kernel backlog.
+The last duration includes request transfer and any compilation, excluding
+queue time. Counters reset on restart.

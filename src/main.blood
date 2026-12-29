@@ -20,37 +20,50 @@ fn reference(w: [f16], x: [f16], row: u64) -> f32 {
     sum
 }
 
-const HELP: str = "Usage  ane [--vitals]\nRun a 512 x 512 M1 matvec once or 50,000 times with --vitals."
+const HELP: str = "Usage  ane [--vitals|--check|--serve]\nUse --check to verify the socket service, --serve for systemd, or --vitals for 50,000 direct runs."
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let args = std.os.args()
+        if args == ["--serve"] { return serve() }
         if args.len() == 1 && args[0] == "--help" {
             std.sys.Stdio.eprintln(HELP)
             return 0
         }
-        if args.len() > 1 || (args.len() == 1 && args[0] != "--vitals") {
+        if args.len() > 1 || (args.len() == 1 && args[0] != "--vitals" && args[0] != "--check") {
             std.sys.Stdio.eprintln(HELP)
             return 2
         }
-        let count: u64 = if args.is_empty() { 1 } else { 50000 }
+        let count: u64 = if args == ["--vitals"] { 50000 } else { 1 }
         let (w,x) = example()
-        let y = try {
-            let local = std.sys.Fs.resolve(".tools/usr/bin") ?? "/usr/bin"
-            ane.compile(w, local)?.infer(x, count)?
-        } catch {
-            std.sys.IoError { kind, path } => {
-                std.sys.Stdio.eprintln("ane: $path ($kind)")
+        let installed = (std.sys.Fs.read_link("/proc/self/exe") ?? "").ends_with("/blood-ane")
+        let y = if args == ["--check"] || (installed && args.is_empty()) {
+            let dir = std.sys.Env.var("XDG_RUNTIME_DIR") ?? return 1
+            service_scores("$dir/blood-ane-v1", w, x) ?? {
+                std.sys.Stdio.eprintln("ANE service check failed. Check blood-ane.socket and blood-ane.service.")
                 return 1
-            },
-            std.sys.Nonzero { output } => {
-                std.sys.Stdio.eprintln("ANE tool failed: ${output.status} ${output.stderr}")
-                return 1
-            },
-            std.Malformed { at } => {
-                std.sys.Stdio.eprintln("Invalid ANE data at $at")
-                return 1
-            },
+            }
+        } else {
+            try {
+                let local = if installed {
+                    let home = std.sys.Env.var("HOME") ?? return 1
+                    if ane.available("/usr/bin") { "/usr/bin" } else { "$home/.local/lib/blood-ane/bin" }
+                } else { std.sys.Fs.resolve(".tools/usr/bin") ?? "/usr/bin" }
+                ane.compile(w, local)?.infer(x, count)?
+            } catch {
+                std.sys.IoError { kind, path } => {
+                    std.sys.Stdio.eprintln("ane: $path ($kind)")
+                    return 1
+                },
+                std.sys.Nonzero { output } => {
+                    std.sys.Stdio.eprintln("ANE tool failed: ${output.status} ${output.stderr}")
+                    return 1
+                },
+                std.Malformed { at } => {
+                    std.sys.Stdio.eprintln("Invalid ANE data at $at")
+                    return 1
+                },
+            }
         }
         for i in 0..ane.WIDTH {
             let want = reference(w,x,i)

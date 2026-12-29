@@ -1,0 +1,38 @@
+namespace ane_demo
+
+// One v1 request per connection. Only the background worker waits for I/O.
+// Replaying the full matrix makes eviction and daemon restarts transparent.
+priv fn service_scores(path: str, weights: [f16], x: [f16]) -> Vec<f16>
+    needs { std.os.Libc } fails { std.os.Errno, std.Malformed }
+{
+    if weights.len() != ane.WIDTH*ane.WIDTH || x.len() != ane.WIDTH { fail std.Malformed { at: 0 } }
+    let fd = std.os.unix_connect_nonblocking(path)?
+    defer std.os.close_quiet(move fd)
+    let peer = std.os.unix_peer(fd)?
+    if std.os.current_euid() != .Some(peer.uid()) { fail std.Malformed { at: 0 } }
+    let data = std.bytes.Bytes.with_capacity(2*(weights.len()+x.len()))
+    for v in weights { data.push_u16_le(v.to_bits()) }
+    for v in x { data.push_u16_le(v.to_bits()) }
+    let until = std.perf.now_ns()+12000000000
+    let reply = std.Vec.zeroed_u8(ane.WIDTH*2)
+    let pos = 0u64
+    while pos < reply.len() {
+        let now = std.perf.now_ns()
+        let mask = if data.is_empty() { std.os.POLLIN } else { std.os.POLLOUT }
+        if now >= until || std.os.term_poll(fd.borrow().raw_fd(),mask,((until-now)/1000000+1).to_i32()) <= 0 {
+            fail std.Malformed { at: pos }
+        }
+        if !data.is_empty() {
+            let n = std.os.send(fd,data.view_of())?
+            if n == 0 { fail std.Malformed { at: pos } }
+            data.consume(n)
+        } else {
+            let n = std.os.recv(fd,mut reply[pos..reply.len()])?
+            if n == 0 { fail std.Malformed { at: pos } }
+            pos += n
+        }
+    }
+    let scores: Vec<f16> = []
+    for i in 0..ane.WIDTH { scores.push(std.f16.from_bits(std.bytes.load_u16_le(reply,2*i))) }
+    move scores
+}
